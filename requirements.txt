@@ -1,0 +1,3 @@
+cantools>=39
+python-can>=4.3
+asammdf>=7.4   # only needed for .mf4 logs

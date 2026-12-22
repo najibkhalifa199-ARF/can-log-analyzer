@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CAN log report</title>
+<style>
+:root{color-scheme:light;--page:#f5f5f3;--surface:#fff;--ink:#191919;--ink2:#5f5f5f;--line:#e4e4e1;
+--series:#257de0;--critical:#dc3c3d;--warning:#fbb315;--info:#8a8a86}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--page:#111;--surface:#191919;--ink:#efefef;--ink2:#a3a3a3;
+--line:#303030;--series:#338ced;--info:#8f8f8b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+main{max-width:1180px;margin:0 auto;padding:36px 24px 64px}
+h1{font-size:28px;line-height:1.2;margin:0;overflow-wrap:anywhere}
+h2{font-size:19px;margin:40px 0 12px}
+p{margin:4px 0 0;color:var(--ink2)}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin:24px 0 0;background:var(--surface);
+border:1px solid var(--line);border-radius:8px}
+.facts div{padding:14px 18px}
+.facts dt{color:var(--ink2);font-size:13px}
+.facts dd{margin:2px 0 0;font-size:25px;font-weight:600;line-height:1.2}
+dl{margin:0}
+.list{list-style:none;margin:0;padding:0;background:var(--surface);border:1px solid var(--line);border-radius:8px}
+.list li{display:grid;grid-template-columns:100px 1fr;gap:4px 16px;padding:12px 18px}
+.list li+li{border-top:1px solid var(--line)}
+.tag{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink2);height:23px}
+.tag svg{flex:none}
+.list b{font-weight:600}
+.list span.d{color:var(--ink2);display:block}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,480px),1fr));gap:16px}
+figure{margin:0;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px 16px 8px;min-width:0}
+figcaption{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+figcaption b{font-weight:600}
+figcaption small{color:var(--ink2);font-size:13px;margin-left:6px}
+figcaption output{font-variant-numeric:tabular-nums;white-space:nowrap}
+figure svg{display:block;width:100%;height:170px;touch-action:pan-y}
+figure text{fill:var(--ink2);font-size:12px;font-variant-numeric:tabular-nums}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin:40px 0 12px}
+.bar h2{margin:0}
+input{font:inherit;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:7px 11px;width:230px}
+input:focus-visible{outline:2px solid var(--series);outline-offset:1px}
+.scroll{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:8px 16px;text-align:right;white-space:nowrap}
+th{font-size:13px;color:var(--ink2);font-weight:600}
+th.l,td.l{text-align:left}
+tbody tr{border-top:1px solid var(--line)}
+</style>
+</head>
+<body>
+<main>
+<h1 id="title"></h1><p id="sub"></p>
+<dl class="facts" id="facts"></dl>
+<h2>Findings</h2><ul class="list" id="problems"></ul>
+<h2>Bus load</h2><div class="charts" id="load"></div>
+<p>Average over each 0.5 s, with worst-case stuff bits.</p>
+<div class="bar"><h2>Signals</h2><input id="filter" type="search" placeholder="Filter signals" aria-label="Filter signals"></div>
+<div class="charts" id="signals"></div>
+<h2>Signal values</h2><div class="scroll"><table id="stats"></table></div>
+<h2>Message timing</h2><div class="scroll"><table id="timing"></table></div>
+</main>
+<script>
+const D = /*DATA*/null;
+const $ = id => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+const svg = (tag, attrs, text) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; };
+const num = v => v == null ? "–" : v.toLocaleString("en-US", { maximumFractionDigits: Math.abs(v) < 100 ? 2 : 1 });
+
+$("title").textContent = "CAN log report: " + D.source;
+document.title = $("title").textContent;
+$("sub").textContent = `Bus speed: ${D.bitrate / 1000} kbit/s. Time starts at the first frame.`;
+for (const [k, v] of [["Duration", D.duration.toFixed(1) + " s"], ["Frames", D.frames.toLocaleString("en-US")],
+  ["CAN IDs in the DBC", `${D.known} of ${D.ids}`], ["Signals", D.signals.length],
+  ["Peak bus load", D.peak == null ? "–" : D.peak.toFixed(1) + "%"]]) {
+  const box = el("div"); box.append(el("dt", k), el("dd", v)); $("facts").append(box);
+}
+
+const icon = level => {
+  const s = svg("svg", { width: 14, height: 14, viewBox: "0 0 14 14", "aria-hidden": "true" });
+  const fill = `var(--${level})`;
+  s.append(level === "critical" ? svg("rect", { x: 1, y: 1, width: 12, height: 12, rx: 2, fill })
+    : level === "warning" ? svg("path", { d: "M7 1 L13.5 13 H.5 Z", fill }) : svg("circle", { cx: 7, cy: 7, r: 5, fill }));
+  return s;
+};
+for (const [level, title, detail] of D.problems) {
+  const li = el("li"), tag = el("span", null, "tag"), text = el("div");
+  tag.append(icon(level), level[0].toUpperCase() + level.slice(1));
+  text.append(el("b", title), el("span", detail, "d"));
+  li.append(tag, text); $("problems").append(li);
+}
+if (!D.problems.length) { const li = el("li"); li.append(el("span"), el("div", "No problems found.")); $("problems").append(li); }
+
+function ticks(lo, hi, n) {
+  const raw = (hi - lo) / n, p = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * p).find(s => s >= raw * 0.999);
+  const out = []; for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + step * 1e-6; v += step) out.push(+v.toFixed(10));
+  return out;
+}
+const charts = [];
+function chart(parent, c) {
+  const fig = el("figure"), cap = el("figcaption"), name = el("span"), out = el("output");
+  name.append(el("b", c.name + (c.unit ? ` (${c.unit})` : ""))); if (c.note) name.append(el("small", c.note));
+  cap.append(name, out);
+  const s = svg("svg", { role: "img", "aria-label": `${c.name} over time. Values are in the table below.` });
+  fig.append(cap, s); parent.append(fig);
+  const all = c.segments.flat(), keys = Object.keys(c.choices || {}).map(Number);
+  let lo = Math.min(...all.map(p => p[1])), hi = Math.max(...all.map(p => p[1]));
+  if (keys.length) { lo = Math.min(lo, ...keys); hi = Math.max(hi, ...keys); }
+  if (c.zero) lo = 0;
+  if (hi === lo) { hi += 1; lo -= 1; }
+  const yt = keys.length ? keys : ticks(lo, hi, 3);
+  if (!keys.length) { const st = yt[1] - yt[0]; lo = Math.floor(lo / st + 1e-9) * st; hi = Math.ceil(hi / st - 1e-9) * st; }
+  const ytAll = keys.length ? keys : ticks(lo, hi, 4);
+  const label = v => c.choices && c.choices[v] != null ? c.choices[v] : num(v);
+  const show = v => label(v) + (c.unit ? " " + c.unit : "");
+  const o = { fig, key: (c.name + " " + (c.note || "")).toLowerCase() };
+  o.draw = () => {
+    if (!all.length) { s.replaceChildren(svg("text", { x: 0, y: 80 }, "No valid values in this log.")); return; }
+    const W = s.clientWidth, H = 170, L = Math.max(...ytAll.map(v => label(v).length)) * 7 + 12, R = 10, T = 14, B = 26;
+    if (!W) return;
+    const x = t => L + t / (D.duration || 1) * (W - L - R), y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+    s.replaceChildren();
+    for (const v of ytAll) s.append(svg("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: "var(--line)" }),
+      svg("text", { x: L - 8, y: y(v) + 4, "text-anchor": "end" }, label(v)));
+    for (const t of ticks(0, D.duration || 1, 6)) s.append(svg("text", { x: x(t), y: H - 6, "text-anchor": t ? "middle" : "start" }, num(t) + " s"));
+    for (const seg of c.segments) {
+      let d = ""; seg.forEach(([t, v], i) => { d += i === 0 ? `M${x(t)} ${y(v)}` : c.step ? `H${x(t)}V${y(v)}` : `L${x(t)} ${y(v)}`; });
+      if (seg.length === 1) d += "h2";
+      s.append(svg("path", { d, fill: "none", stroke: "var(--series)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+    }
+    const cross = svg("line", { y1: T, y2: H - B, stroke: "var(--ink2)", visibility: "hidden" });
+    const dot = svg("circle", { r: 4, fill: "var(--series)", stroke: "var(--surface)", "stroke-width": 2, visibility: "hidden" });
+    s.append(cross, dot);
+    o.at = t => {
+      if (t == null) { cross.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); out.textContent = ""; return; }
+      cross.setAttribute("visibility", "visible"); cross.setAttribute("x1", x(t)); cross.setAttribute("x2", x(t));
+      const seg = c.segments.find(g => t >= g[0][0] && t <= g[g.length - 1][0]);
+      if (!seg) { dot.setAttribute("visibility", "hidden"); out.textContent = "no data"; return; }
+      let a = 0, b = seg.length - 1; while (a < b) { const m = (a + b + 1) >> 1; seg[m][0] <= t ? a = m : b = m - 1; }
+      dot.setAttribute("visibility", "visible"); dot.setAttribute("cx", x(seg[a][0])); dot.setAttribute("cy", y(seg[a][1]));
+      out.textContent = show(seg[a][1]);
+    };
+    o.time = px => Math.min(D.duration, Math.max(0, (px - L) / (W - L - R) * D.duration));
+  };
+  s.addEventListener("pointermove", e => { if (!o.time) return; const t = o.time(e.clientX - s.getBoundingClientRect().left); charts.forEach(k => k.at && k.at(t)); });
+  s.addEventListener("pointerleave", () => charts.forEach(k => k.at && k.at(null)));
+  charts.push(o); o.draw();
+  return o;
+}
+for (const [ch, points] of Object.entries(D.load))
+  if (points.length) chart($("load"), { name: "Channel " + ch, unit: "%", segments: [points], zero: true });
+const cards = D.signals.map(g => chart($("signals"), { name: g.name, note: `${g.message} ${g.id}`, unit: g.unit, choices: g.choices, step: g.step, segments: g.segments }));
+$("filter").addEventListener("input", e => { const q = e.target.value.trim().toLowerCase(); cards.forEach(c => { c.fig.hidden = !c.key.includes(q); if (!c.fig.hidden) c.draw(); }); });
+addEventListener("resize", () => charts.forEach(c => c.draw()));
+
+function table(t, head, rows, left) {
+  const tr = t.createTHead().insertRow(); head.forEach((h, i) => { const th = el("th", h, i < left ? "l" : ""); th.scope = "col"; tr.append(th); });
+  const body = t.createTBody(); for (const r of rows) { const row = body.insertRow(); r.forEach((v, i) => row.append(el("td", v, i < left ? "l" : ""))); }
+}
+table($("stats"), ["Signal", "Message", "Unit", "Min", "Mean", "Max", "Valid samples"],
+  D.signals.map(g => [g.name, g.message, g.unit || "–", ...(g.stats ? g.stats.slice(0, 3).map(num) : ["–", "–", "–"]), g.stats ? g.stats[3].toLocaleString("en-US") : "0"]), 3);
+table($("timing"), ["CAN ID", "Message", "Channel", "Frames", "Expected (ms)", "Mean (ms)", "Shortest (ms)", "Longest (ms)"],
+  D.messages.map(m => [m[0], m[1], m[2], m[3].toLocaleString("en-US"), ...m.slice(4).map(num)]), 3);
+</script>
+</body>
+</html>

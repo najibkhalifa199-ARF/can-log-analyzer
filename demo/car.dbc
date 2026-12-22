@@ -1,0 +1,34 @@
+VERSION "1.0"
+
+NS_ :
+
+BS_:
+
+BU_: EngineECU BrakeECU GearboxECU Dashboard
+
+BO_ 200 EngineData: 8 EngineECU
+ SG_ EngineSpeed : 0|16@1+ (0.25,0) [0|8000] "rpm" Dashboard
+ SG_ Throttle : 16|8@1+ (0.4,0) [0|100] "%" Dashboard
+ SG_ EngineTorque : 24|16@1- (0.1,0) [-500|1000] "Nm" Dashboard
+
+BO_ 416 BrakeData: 4 BrakeECU
+ SG_ VehicleSpeed : 0|16@1+ (0.01,0) [0|300] "km/h" Dashboard
+ SG_ BrakePressed : 16|1@1+ (1,0) [0|1] "" Dashboard
+ SG_ BrakePressure : 24|8@1+ (1,0) [0|200] "bar" Dashboard
+
+BO_ 688 GearboxData: 2 GearboxECU
+ SG_ Gear : 0|4@1+ (1,0) [0|6] "" Dashboard
+
+BO_ 1000 EngineTemps: 2 EngineECU
+ SG_ CoolantTemp : 0|8@1+ (1,-40) [-40|130] "degC" Dashboard
+ SG_ OilTemp : 8|8@1+ (1,-40) [-40|160] "degC" Dashboard
+
+CM_ "Synthetic demo database. It does not describe a real vehicle.";
+BA_DEF_ BO_ "GenMsgCycleTime" INT 0 65535;
+BA_DEF_DEF_ "GenMsgCycleTime" 0;
+BA_ "GenMsgCycleTime" BO_ 200 10;
+BA_ "GenMsgCycleTime" BO_ 416 20;
+BA_ "GenMsgCycleTime" BO_ 688 100;
+BA_ "GenMsgCycleTime" BO_ 1000 500;
+VAL_ 688 Gear 0 "N" 1 "1st" 2 "2nd" 3 "3rd" 4 "4th" 5 "5th" 6 "6th" ;
+VAL_ 416 BrakePressed 0 "Released" 1 "Pressed" ;
